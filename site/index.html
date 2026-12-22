@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>prompt-bench-diff — Prompt Token Budget & Cost Diff</title>
+  <style>
+    :root { --bg:#f8fafc; --card:#fff; --border:#e2e8f0; --fg:#0f172a; --muted:#64748b; --subtle:#f1f5f9; --primary:#2563eb; --pfg:#fff; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; --link:#1d4ed8; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0b1120; --card:#111827; --border:#1f2937; --fg:#f1f5f9; --muted:#94a3b8; --subtle:#1e293b; --primary:#3b82f6; --pfg:#0b1120; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --link:#60a5fa; } }
+    *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.5}
+    a{color:var(--link);text-decoration:none} a:hover{text-decoration:underline}
+    .wrap{max-width:1040px;margin:0 auto;padding:24px 16px 48px}
+    header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+    h1{margin:0;font-size:24px} .sub{margin:4px 0 0;color:var(--muted)}
+    .seg{display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--subtle)}
+    .seg button{border:0;background:transparent;color:var(--muted);padding:6px 11px;border-radius:6px;font-weight:600;cursor:pointer;font-size:13px}
+    .seg button.active{background:var(--primary);color:var(--pfg)}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn-link{padding:7px 12px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--fg);font-size:13px}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:18px 0}
+    .kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px}
+    .kpi-label{font-size:12px;color:var(--muted)} .kpi-val{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    @media(max-width:780px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+    textarea{width:100%;min-height:220px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+    .pos{color:var(--bad)} .neg{color:var(--ok)}
+    footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div><h1>prompt-bench-diff</h1><p class="sub" id="sub"></p></div>
+      <div class="controls">
+        <div class="seg"><button id="lang-en" type="button">EN</button><button id="lang-zh" type="button">中文</button></div>
+        <a class="btn-link" href="https://github.com/dengking-lab/prompt-bench-diff" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </header>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <section class="card"><strong id="lbl-before" style="display:block;margin-bottom:8px;"></strong><textarea id="before" spellcheck="false"></textarea></section>
+      <section class="card"><strong id="lbl-after" style="display:block;margin-bottom:8px;"></strong><textarea id="after" spellcheck="false"></textarea></section>
+    </div>
+    <footer id="footer"></footer>
+  </div>
+  <script>
+    const UI = {
+      en: { sub:"Compare two revisions of a system prompt, AGENTS.md, or SKILL.md locally (zero uploads).", before:"Before (Baseline)", after:"After (Candidate)", labels:["Before Tokens","After Tokens","Token Delta","Est. Cost / 10k Runs ($3/1M)"], footer:'Zero-dependency · MIT License · <a href="https://github.com/dengking-lab/prompt-bench-diff">prompt-bench-diff</a>' },
+      zh: { sub:"在本地浏览器对比两版 System Prompt / AGENTS.md / SKILL.md 的 Token 增量（零上传）。", before:"修改前（基线）", after:"修改后（候选）", labels:["修改前 Token","修改后 Token","Token 增量","每万次调用成本差（按 $3/1M）"], footer:'零依赖 · MIT 协议 · <a href="https://github.com/dengking-lab/prompt-bench-diff">prompt-bench-diff</a>' }
+    };
+    const params = new URLSearchParams(location.search);
+    let lang = (params.get("lang") || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+    const esc = (s) => String(s || "").replace(/[&<>"']/g, (m) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    function estTokens(text) {
+      if (!text) return 0;
+      const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+      return Math.ceil((text.length - cjk) / 4 + cjk / 1.5);
+    }
+    function render() {
+      const t = UI[lang];
+      document.documentElement.lang = lang;
+      document.getElementById("lang-en").classList.toggle("active", lang === "en");
+      document.getElementById("lang-zh").classList.toggle("active", lang === "zh");
+      document.getElementById("sub").textContent = t.sub;
+      document.getElementById("lbl-before").textContent = t.before;
+      document.getElementById("lbl-after").textContent = t.after;
+      document.getElementById("footer").innerHTML = t.footer;
+      const b = estTokens(document.getElementById("before").value);
+      const a = estTokens(document.getElementById("after").value);
+      const d = a - b;
+      const pct = b ? `${d >= 0 ? "+" : ""}${((d / b) * 100).toFixed(1)}%` : "0%";
+      const cost = `${d >= 0 ? "+" : "-"}$${(Math.abs(d) * 10000 / 1000000 * 3).toFixed(2)}`;
+      const vals = [`~${b}`, `~${a}`, `${d >= 0 ? "+" : ""}${d} (${pct})`, cost];
+      document.getElementById("kpis").innerHTML = t.labels.map((lbl, i) => `<div class="kpi"><div class="kpi-label">${esc(lbl)}</div><div class="kpi-val ${i>=2 ? (d>0?'pos':(d<0?'neg':'')) : ''}">${esc(vals[i])}</div></div>`).join("");
+    }
+    document.getElementById("lang-en").addEventListener("click", () => { lang="en"; render(); });
+    document.getElementById("lang-zh").addEventListener("click", () => { lang="zh"; render(); });
+    document.getElementById("before").addEventListener("input", render);
+    document.getElementById("after").addEventListener("input", render);
+    document.getElementById("before").value = "You are a concise coding assistant.\nRun tests before finishing.\nReturn valid JSON with status and items.";
+    document.getElementById("after").value = "You are a concise coding assistant.\nAlways inspect relevant files first, run the full unit test suite, avoid unrelated refactors, never leak secrets or API keys, and return valid JSON with status, items, and summary.";
+    render();
+  </script>
+</body>
+</html>
